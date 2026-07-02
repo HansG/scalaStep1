@@ -442,3 +442,136 @@ Ich habe beide Dateien erfolgreich angepasst:
 3. **Liste aktualisieren**: "Load Users" klicken
 
 Alle Änderungen sind kompiliert und einsatzbereit!
+
+--------------------------------------------------
+
+### Frage:
+Plan ist ok bis auf eine Änderung:
+Ich entwickle mit VSCode in einem DevContainer (siehe /.devcontainer/devcontainer.json ).
+In diesem DevCOntainer möchte ich den Build (in deinem Plan "Stage 1") sleber manuell ausführen (wie in ursprünglichen "Plan: Fat JAR für das Projekt erstellen" vorgesehen), d.h. Stage 1 soll der bestehende DevCOntainer sein.
+Danach soll es die zweiten Stage geben (wie in deinem Plan "Überarbeiteter Plan: Minimales Docker-Image" vorgesehen) - jedoch mit java 25 (statt 21).
+Ist dies möglich?
+
+## Finaler Plan: DevContainer Build + Minimales Runtime-Image
+
+Ja, das ist perfekt möglich und sogar eine sehr saubere Lösung! 👍
+
+### Angepasste Strategie:
+
+**Entwicklungs-Workflow:**
+1. **Im DevContainer**: Du führst manuell `sbt --client assembly` aus → erstellt Fat JAR in `target/scala-3.8.3/`
+2. **Dockerfile**: Kopiert das bereits gebaute JAR und verpackt es in minimales Java 25 JRE Image
+
+**Vorteile:**
+- Schnellere Docker-Builds (kein wiederholtes Kompilieren)
+- Kein Proxy/Credentials-Handling im Dockerfile nötig
+- Iterativer Dev-Workflow: Build → Test → Docker-Image
+- DevContainer und Runtime-Image nutzen die gleiche Java-Version (25)
+
+### Geplante Änderungen:
+
+**1. sbt-assembly Setup**
+- `project/plugins.sbt` erstellen mit sbt-assembly Plugin
+- `build.sbt` erweitern:
+  - Project-Name/Version definieren
+  - Assembly-Konfiguration und Merge-Strategien
+  - Main-Class festlegen
+
+**2. Dockerfile (Single-Stage, Runtime only)**
+- Basis: `eclipse-temurin:25-jre-alpine` (oder `eclipse-temurin:25-jre` falls alpine Probleme macht)
+- Kopiert FAT JAR aus lokalem `target/scala-3.8.3/`
+- Port 8080 exponieren
+- Einfaches `java -jar` als ENTRYPOINT
+
+**3. .dockerignore**
+- Source-Code und Build-Artefakte ausschließen (nur das finale JAR wird benötigt)
+
+**4. Optional: build.sbt Projekt-Metadata**
+- `name`, `version`, `organization` setzen für bessere JAR-Namen
+
+### Workflow:
+```bash
+# Im DevContainer:
+sbt --client assembly
+
+# Erstellt z.B.: target/scala-3.8.3/hello-scala-assembly-0.1.0-SNAPSHOT.jar
+
+# Docker-Image bauen:
+docker build -t hello-scala:latest .
+
+# Starten:
+docker run -p 8080:8080 hello-scala:latest
+```
+
+**Erwartetes Runtime-Image:** ~120-180 MB (nur JRE 25 + dein JAR)
+
+Soll ich mit diesem angepassten Plan fortfahren?
+----------------
+##### Frage:
+Der Plan ist gut.
+Eine Frage: Wenn ich im COntainer folgendes ausführe:
+
+sbt --client assembly
+docker build -t hello-scala:latest .
+
+dann ist das image im Container enthalten. In möchte aber ausserhalb des Containers starten (ggf. auf einem Rechner auf dem nur Docjer installiert ist).
+Mein COntainer läuft unter  WIndows 11 mit docker. Muss ein mount aingefügt werden, um das image im host verfügbar zumachen?
+Ist das Vorgehen bei Docker in wsl2 und bei be docker mit Docker.Desktop unterschiedlich?
+
+###### Gute Nachricht: Kein Mount nötig! 🎉
+
+###### Wie DevContainer + Docker funktioniert:
+
+**Standard-Konfiguration:**
+DevContainer nutzt den **Host-Docker-Daemon** (nicht Docker-in-Docker). Das bedeutet:
+
+- Wenn du im DevContainer `docker build` ausführst, wird das Image direkt im **Host-Docker** registriert
+- Alle Images sind automatisch auf dem Host verfügbar (unter Windows, WSL2, oder wo auch immer Docker läuft)
+- **Kein Mount oder Export nötig**
+
+###### Praktisch:
+
+```bash
+# Im DevContainer (VS Code Terminal):
+sbt --client assembly
+docker build -t hello-scala:latest .
+
+# Auf dem Windows-Host (PowerShell/CMD):
+docker images | findstr hello-scala
+# → hello-scala    latest    abc123...
+
+docker run -p 8080:8080 hello-scala:latest
+# → App läuft, erreichbar unter http://localhost:8080
+```
+
+###### WSL2 vs. Docker Desktop:
+
+**Kein Unterschied** für deinen Use-Case:
+- **Docker Desktop auf Windows** nutzt WSL2 als Backend
+- DevContainer verbindet sich zum selben Docker-Daemon
+- Images sind überall verfügbar (Windows Host, WSL2-Distros, DevContainer)
+
+###### Überprüfung:
+
+Deine `.devcontainer/devcontainer.json` hat **keinen** `dockerInDocker`-Feature → nutzt also den Host-Daemon ✅
+
+###### Verteilung an andere Rechner:
+
+Falls du das Image auf einen **anderen Rechner** deployen willst:
+
+**Option 1: Registry (empfohlen)**
+```bash
+docker tag hello-scala:latest registry.example.com/hello-scala:latest
+docker push registry.example.com/hello-scala:latest
+```
+
+**Option 2: Export/Import (manuell)**
+```bash
+# Im DevContainer/Host:
+docker save hello-scala:latest -o hello-scala.tar
+
+# Auf anderem Rechner:
+docker load -i hello-scala.tar
+```
+
+Alles klar, oder hast du noch Fragen zum Setup?

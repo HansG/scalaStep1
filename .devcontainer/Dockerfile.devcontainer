@@ -1,0 +1,83 @@
+# Base image: Java 25 (Temurin) + sbt 1.12.11 + Scala 3.8.3
+FROM sbtscala/scala-sbt:eclipse-temurin-25.0.1_8_1.12.11_3.8.3
+
+# Build-time proxy args — Docker exposes these as environment variables in all
+# subsequent RUN steps; apt-get and curl pick them up automatically.
+# Values are injected from the host via devcontainer.json "build.args".
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+
+# ── Step 1: Trust the corporate proxy CA ────────────────────────────────────
+# The corporate proxy (proxy.akdb.net) performs TLS/SSL inspection and presents
+# its own certificates signed by the AKDB CA chain.  Without these CAs the
+# container's curl, apt (HTTPS), and JVM would all reject the proxy's certificates
+# with "unable to get local issuer certificate".
+#
+# The certs are public trust anchors but internal — they are kept out of git
+# (see .devcontainer/certs/ in .gitignore).  Anyone setting up a fresh checkout
+# must copy them from the Windows host first:
+#   cp /mnt/c/se/certs/AKDB-StammCA.crt /mnt/c/se/certs/AKDB-SubCA2.crt \
+#      .devcontainer/certs/
+COPY certs/AKDB-StammCA.crt  /usr/local/share/ca-certificates/AKDB-StammCA.crt
+COPY certs/AKDB-SubCA2.crt   /usr/local/share/ca-certificates/AKDB-SubCA2.crt
+
+RUN apt-get update \
+ # Ensure update-ca-certificates is available (usually present in Temurin images)
+ && apt-get install -y --no-install-recommends ca-certificates \
+ # Register the AKDB CAs in the system trust store (used by curl, apt, openssl, …)
+ && update-ca-certificates \
+ # Register the AKDB CAs in the JVM trust store.
+ # The JVM maintains its own bundle ($JAVA_HOME/lib/security/cacerts) independently
+ # of the system store, so update-ca-certificates alone is not enough for
+ # sbt / Coursier / Metals HTTPS connections.
+ && keytool -importcert -noprompt -trustcacerts \
+      -alias AKDB-StammCA \
+      -file /usr/local/share/ca-certificates/AKDB-StammCA.crt \
+      -keystore "$JAVA_HOME/lib/security/cacerts" \
+      -storepass changeit \
+ && keytool -importcert -noprompt -trustcacerts \
+      -alias AKDB-SubCA2 \
+      -file /usr/local/share/ca-certificates/AKDB-SubCA2.crt \
+      -keystore "$JAVA_HOME/lib/security/cacerts" \
+      -storepass changeit \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
+# ── Step 2: Install git and the Docker CLI toolchain ────────────────────────
+# All network operations here go through the corporate proxy with full TLS
+# validation (the proxy CA is now trusted after step 1).
+#
+# Replaces the devcontainer features ghcr.io/devcontainers/features/git:1 and
+# docker-outside-of-docker:1, which run after the image build and therefore
+# cannot access build-time proxy ARGs (causing apt-get failures behind the
+# corporate proxy).
+#
+# docker-ce-cli         — docker CLI binary
+# docker-buildx-plugin  — "docker buildx" sub-command
+# docker-compose-plugin — "docker compose" v2 sub-command
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      curl \
+      gnupg \
+      lsb-release \
+      git \
+ # Add Docker's official GPG key and apt repository.
+ # The base image (eclipse-temurin) is Ubuntu-based, so the Ubuntu Docker
+ # repository must be used — the Debian repo does not carry Ubuntu codenames.
+ && install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+      | gpg --dearmor -o /etc/apt/keyrings/docker.gpg \
+ && chmod a+r /etc/apt/keyrings/docker.gpg \
+ && echo \
+      "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+       https://download.docker.com/linux/ubuntu \
+       $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+      > /etc/apt/sources.list.d/docker.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      docker-ce-cli \
+      docker-buildx-plugin \
+      docker-compose-plugin \
+ # Clean up to keep the image lean
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*

@@ -2,16 +2,34 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/java
 {
 	"name": "Java",
-	// Or use a Dockerfile or Docker Compose file. More info: https://containers.dev/guide/dockerfile
-	// Image already contains Java 25 (Temurin), sbt 1.12.11, Scala 3.8.3 — no postCreateCommand needed.
-	"image": "sbtscala/scala-sbt:eclipse-temurin-25.0.1_8_1.12.11_3.8.3",
 
-	// Add a hosts entry so the container can resolve the corporate proxy hostname.
-	// proxy.akdb.net resolves to 172.31.150.47 on the WSL2 host but Docker containers
-	// cannot reach the corporate DNS, causing "Connecting to proxy.akdb.net" hangs.
+	// Previously the base image was referenced directly here.
+	// This works fine when no network access is needed during the image build.
+	// Replaced by the "build" block below so that proxy ARGs can be forwarded
+	// to apt-get / curl inside Dockerfile.devcontainer.
+	// "image": "sbtscala/scala-sbt:eclipse-temurin-25.0.1_8_1.12.11_3.8.3",
+
+	// Image is built from Dockerfile.devcontainer so that proxy settings are available
+	// at build time (apt-get update, curl for Docker GPG key, etc.).
+	// The ARGs HTTP_PROXY / HTTPS_PROXY are forwarded from the host environment;
+	// credentials are NOT stored in this file and do NOT appear in git history.
+	// --add-host makes the corporate proxy hostname resolvable inside the build
+	// (same reason as in runArgs below).
+	"build": {
+		"dockerfile": "Dockerfile.devcontainer",
+		"args": {
+			"HTTP_PROXY":  "${localEnv:http_proxy}",
+			"HTTPS_PROXY": "${localEnv:https_proxy}"
+		},
+		"options": ["--add-host=proxy.akdb.net:172.31.150.47"]
+	},
+
+	// Add a hosts entry so the container can resolve the corporate proxy hostname
+	// at runtime. proxy.akdb.net resolves to 172.31.150.47 on the WSL2 host but
+	// Docker containers cannot reach the corporate DNS.
 	"runArgs": ["--add-host=proxy.akdb.net:172.31.150.47"],
 
-	// Forward proxy settings from the WSL2 host into the container.
+	// Forward proxy settings from the WSL2 host into the running container.
 	// ${localEnv:VAR} is resolved on the host at container start — credentials are NOT
 	// stored in this file and do NOT appear in git history.
 	// JAVA_TOOL_OPTIONS is automatically picked up by every JVM process (sbt, Coursier, …).
@@ -27,19 +45,28 @@
 		"JAVA_TOOL_OPTIONS": "${localEnv:CS_JAVA_OPTS}"
 	},
 
-	"features": {
-		"ghcr.io/devcontainers/features/git:1": {},
-		// Docker CLI installed, uses host Docker daemon via mounted socket
-		"ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
-			"moby": false,
-			"installDockerBuildx": true,
-			"dockerDashComposeVersion": "v2"
-		}
-	},
+	// Previously git and the Docker CLI were installed via devcontainer features.
+	// Features run in a separate step *after* the image build — at that point the
+	// proxy ARGs are no longer available, so apt-get update fails behind a corporate
+	// proxy.  Both features have therefore been moved into Dockerfile.devcontainer
+	// where HTTP_PROXY / HTTPS_PROXY build ARGs are in scope.
+	// "features": {
+	// 	"ghcr.io/devcontainers/features/git:1": {},
+	// 	// Docker CLI installed, uses host Docker daemon via mounted socket
+	// 	"ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+	// 		"moby": false,
+	// 		"installDockerBuildx": true,
+	// 		"dockerDashComposeVersion": "v2"
+	// 	}
+	// },
 
-	// Mount host Docker socket so container can use host Docker daemon
+	// Mount host Docker socket so the container can use the host Docker daemon.
+	// The Docker CLI itself is installed in Dockerfile.devcontainer.
+	// Additionally, mount a named volume for the VSCode server to avoid re-downloading
+	// it on every container start.
 	"mounts": [
-		"source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
+		"source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind",
+		"source=vscode-server,target=/root/.vscode-server,type=volume"
 	],
 
 	// VS Code extensions installed once and cached in the persistent /vscode volume.
@@ -52,7 +79,11 @@
 				// Supports Scala 3.x (including 3.8.x) out of the box.
 				"scalameta.metals",
 				// Official Scala syntax highlighting (complements Metals).
-				"scala-lang.scala"
+				"scala-lang.scala",
+				// Cline: AI coding assistant
+				"saoudrizwan.claude-dev",
+				// Docker: manage containers, images, and compose files
+				"ms-azuretools.vscode-docker"
 			]
 		}
 	}

@@ -24,3 +24,9 @@ Thumbs.db
 
 # Logs
 *.log
+
+# devcontainer corporate CA certificates — public trust anchors but internal;
+# must be copied manually from C:\se\certs on the Windows host:
+#   cp /mnt/c/se/certs/AKDB-StammCA.crt /mnt/c/se/certs/AKDB-SubCA2.crt \
+#      .devcontainer/certs/
+.devcontainer/certs/

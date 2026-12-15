@@ -7,7 +7,7 @@ This file provides guidance to Cline when working with code in this repository.
 
 - **Scala 3.8**, braceless syntax preferred (`:` indentation, e.g., `supervised:`, `.map: x =>`)
 - **Scalafmt** with `maxColumn = 120`, dialect `scala3`
-- **Visibility** — `private[kafka]` is useful, but `private[scalakafkasoap]` is pointless since it's the root package
+- **Visibility** — `private[kafka]` is useful, but `private[scalakafkasoap]` is pointless when it's the root package
 - **Immutable state** — prefer threading immutable state through methods over mutable class fields
 - **Test framework**: MUnit (`munit.FunSuite`)
 

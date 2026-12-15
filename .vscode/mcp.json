@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "hello-scala-metals": {
+      "url": "http://localhost:56321/mcp",
+      "type": "http"
+    }
+  }
+}

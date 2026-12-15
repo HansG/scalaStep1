@@ -30,3 +30,6 @@ Thumbs.db
 #   cp /mnt/c/se/certs/AKDB-StammCA.crt /mnt/c/se/certs/AKDB-SubCA2.crt \
 #      .devcontainer/certs/
 .devcontainer/certs/
+
+.bloop/
+.metals/
